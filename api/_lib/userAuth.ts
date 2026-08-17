@@ -9,6 +9,11 @@ function segredo(): Uint8Array {
   return new TextEncoder().encode(s);
 }
 
+/** Checagem rápida pra falhar cedo (antes de gravar no banco) se faltar configurar o ambiente. */
+export function jwtConfigurado(): boolean {
+  return !!process.env.JWT_SECRET;
+}
+
 export interface SessaoPayload {
   sub: string; // user_id
   email: string;

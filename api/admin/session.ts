@@ -28,7 +28,8 @@ export default async function handler(request: Request): Promise<Response> {
     linhas = (await sql`
       select state, updated_at from drmoney_states where user_id = ${userId} limit 1
     `) as Linha[];
-  } catch {
+  } catch (erro) {
+    console.error('GET /api/admin/session falhou:', erro);
     return new Response('Storage error', { status: 502 });
   }
 

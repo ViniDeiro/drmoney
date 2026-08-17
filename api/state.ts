@@ -1,4 +1,5 @@
 import { sql } from './_lib/db';
+import { jsonErro, jsonOk } from './_lib/http';
 import { sanitizeState } from './_lib/sanitizeState';
 import { usuarioDaRequisicao } from './_lib/userAuth';
 
@@ -14,7 +15,7 @@ interface LinhaEstado {
 export default async function handler(request: Request): Promise<Response> {
   const sessao = await usuarioDaRequisicao(request);
   if (!sessao) {
-    return new Response(JSON.stringify({ erro: 'Não autenticado.' }), { status: 401, headers: { 'content-type': 'application/json' } });
+    return jsonErro(401, 'Não autenticado.');
   }
 
   if (request.method === 'GET') {
@@ -24,33 +25,31 @@ export default async function handler(request: Request): Promise<Response> {
       `) as LinhaEstado[];
       const linha = linhas[0];
       if (!linha) {
-        return new Response(JSON.stringify({ state: null }), { status: 200, headers: { 'content-type': 'application/json' } });
+        return jsonOk({ state: null });
       }
-      return new Response(JSON.stringify({ state: linha.state, updatedAt: new Date(linha.updated_at).getTime() }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
-    } catch {
-      return new Response(JSON.stringify({ erro: 'Erro ao carregar.' }), { status: 502, headers: { 'content-type': 'application/json' } });
+      return jsonOk({ state: linha.state, updatedAt: new Date(linha.updated_at).getTime() });
+    } catch (erro) {
+      console.error('GET /api/state falhou:', erro);
+      return jsonErro(502, 'Erro ao carregar.');
     }
   }
 
   if (request.method === 'PUT') {
     const raw = await request.text();
     if (raw.length > MAX_BODY_BYTES) {
-      return new Response(JSON.stringify({ erro: 'Payload grande demais.' }), { status: 413, headers: { 'content-type': 'application/json' } });
+      return jsonErro(413, 'Payload grande demais.');
     }
 
     let body: unknown;
     try {
       body = JSON.parse(raw);
     } catch {
-      return new Response(JSON.stringify({ erro: 'JSON inválido.' }), { status: 400, headers: { 'content-type': 'application/json' } });
+      return jsonErro(400, 'JSON inválido.');
     }
 
     const sane = sanitizeState(body);
     if (!sane) {
-      return new Response(JSON.stringify({ erro: 'Estado inválido.' }), { status: 400, headers: { 'content-type': 'application/json' } });
+      return jsonErro(400, 'Estado inválido.');
     }
 
     try {
@@ -63,9 +62,10 @@ export default async function handler(request: Request): Promise<Response> {
           modo = excluded.modo,
           updated_at = excluded.updated_at
       `;
-      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } });
-    } catch {
-      return new Response(JSON.stringify({ erro: 'Erro ao salvar.' }), { status: 502, headers: { 'content-type': 'application/json' } });
+      return jsonOk({ ok: true });
+    } catch (erro) {
+      console.error('PUT /api/state falhou:', erro);
+      return jsonErro(502, 'Erro ao salvar.');
     }
   }
 

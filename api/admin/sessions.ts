@@ -30,7 +30,8 @@ export default async function handler(request: Request): Promise<Response> {
       order by coalesce(s.updated_at, u.created_at) desc
       limit 200
     `) as Linha[];
-  } catch {
+  } catch (erro) {
+    console.error('GET /api/admin/sessions falhou:', erro);
     return new Response('Storage error', { status: 502 });
   }
 
