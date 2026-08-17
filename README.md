@@ -24,7 +24,8 @@ carregado da conta; a cada alteração, é salvo de volta (com debounce). Isso
 troca o modo 100% offline por acesso de qualquer aparelho, sem depender do
 navegador onde os dados foram digitados a primeira vez.
 
-- Senhas nunca são guardadas em texto puro — só o hash (`bcryptjs`).
+- Senhas nunca são guardadas em texto puro — só o hash (PBKDF2-SHA256 via Web
+  Crypto, 600 mil iterações, seguindo a recomendação atual da OWASP).
 - A sessão é um cookie assinado (JWT via `jose`), `HttpOnly` + `Secure` +
   `SameSite=Lax` — não pode ser lido por JavaScript nem enviado em requisições
   de outros sites.
