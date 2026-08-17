@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-data: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+
+  --color-ink: #0e1620;
+  --color-ink2: #18232f;
+  --color-ink3: #22303e;
+  --color-paper: #f1f4f6;
+  --color-surface: #ffffff;
+  --color-line: #dbe3e7;
+  --color-line2: #edf1f3;
+  --color-text: #12202b;
+  --color-muted: #65767f;
+  --color-muted2: #8b9aa2;
+
+  --color-manut: #3fa3c2;
+  --color-cresc: #4fb582;
+  --color-prot: #e0a93f;
+  --color-prazer: #de6e8a;
+
+  --color-alarm: #dd5546;
+  --color-ok: #3f9c6a;
+  --color-warn: #d89b2c;
+
+  --animate-blip: dm-blip 1.6s ease-in-out infinite;
+}
+
+@keyframes dm-blip {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-blip {
+    animation: none;
+  }
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-text);
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+}
+
+.num {
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+/* Sticky first column of the year matrix keeps its background while scrolling horizontally. */
+.matrix-sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: inherit;
+}
