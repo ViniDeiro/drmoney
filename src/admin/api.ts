@@ -2,10 +2,12 @@ import type { AppState } from '@/types';
 
 export interface ResumoSessao {
   sessionId: string;
+  email: string;
   updatedAt: number;
   nome: string;
-  anoAtivo: number;
-  modo: string;
+  anoAtivo: number | null;
+  modo: string | null;
+  temDados: boolean;
 }
 
 export interface DetalheSessao {

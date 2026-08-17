@@ -8,16 +8,64 @@ import { CasalTab } from '@/components/tabs/CasalTab/CasalTab';
 import { SaldosTab } from '@/components/tabs/SaldosTab/SaldosTab';
 import { RegrasTab } from '@/components/tabs/RegrasTab/RegrasTab';
 import { DadosTab } from '@/components/tabs/DadosTab/DadosTab';
-import { useDrMoneyState } from '@/hooks/useDrMoneyState';
+import { useDrMoneyState, type DrMoneyApi } from '@/hooks/useDrMoneyState';
 import { dadosAno, regraDe } from '@/lib/regra';
-import { Store } from '@/lib/storage';
+import { useAuth, type Usuario } from '@/auth/useAuth';
+import { LoginScreen } from '@/auth/LoginScreen';
+import type { AppState } from '@/types';
 
 type TabKey = 'lanc' | 'ano' | 'casal' | 'saldos' | 'regras' | 'dados';
 
 export default function App() {
-  const { S, api, aviso } = useDrMoneyState();
+  const { usuario, carregando, enviando, erro, entrar, cadastrar, sair } = useAuth();
+
+  if (carregando) {
+    return (
+      <div className="flex min-h-full items-center justify-center bg-ink">
+        <p className="text-[13px] text-[#9DB0BB]">Carregando…</p>
+      </div>
+    );
+  }
+
+  if (!usuario) {
+    return <LoginScreen erro={erro} enviando={enviando} onEntrar={entrar} onCadastrar={cadastrar} />;
+  }
+
+  return <AuthenticatedApp usuario={usuario} onSair={sair} />;
+}
+
+function AuthenticatedApp({ usuario, onSair }: { usuario: Usuario; onSair: () => void }) {
+  const { S, api, aviso, carregando, erroCarregar } = useDrMoneyState();
   const [aba, setAba] = useState<TabKey>('lanc');
 
+  if (carregando || !S) {
+    return (
+      <div className="flex min-h-full items-center justify-center bg-paper">
+        <p className="text-[13px] text-muted">{erroCarregar ?? 'Carregando seus dados…'}</p>
+      </div>
+    );
+  }
+
+  return <AppShell S={S} api={api} aviso={aviso} usuario={usuario} onSair={onSair} aba={aba} setAba={setAba} />;
+}
+
+function AppShell({
+  S,
+  api,
+  aviso,
+  usuario,
+  onSair,
+  aba,
+  setAba,
+}: {
+  S: AppState;
+  api: DrMoneyApi;
+  aviso: string | null;
+  usuario: Usuario;
+  onSair: () => void;
+  aba: TabKey;
+  setAba: (a: TabKey) => void;
+}) {
   const D = dadosAno(S);
   const { regra: regraAtiva, custom } = S;
   const regra = useMemo(() => regraDe({ regra: regraAtiva, custom }), [regraAtiva, custom]);
@@ -50,7 +98,7 @@ export default function App() {
 
   return (
     <div className="min-h-full bg-paper text-text">
-      <Header S={S} api={api} anosDisponiveis={anosDisponiveis} />
+      <Header S={S} api={api} anosDisponiveis={anosDisponiveis} usuario={usuario} onSair={onSair} />
       <Monitor S={S} D={D} regra={regra} />
 
       <main className="mx-auto max-w-[1180px] px-4">
@@ -82,8 +130,7 @@ export default function App() {
 
         <p className="py-7 pb-8 text-[11.5px] leading-relaxed text-muted2">
           Dr. Money · ferramenta de planejamento pessoal. Os cálculos seguem a regra de alocação escolhida e os valores lançados por
-          você; não constituem recomendação de investimento. Dados gravados em: {Store.modo}. Nesta fase de testes, uma cópia dos
-          seus lançamentos também é enviada para o seu consultor acompanhar e conferir os números com você.
+          você; não constituem recomendação de investimento. Seus dados ficam salvos na sua conta ({usuario.email}).
         </p>
       </main>
 

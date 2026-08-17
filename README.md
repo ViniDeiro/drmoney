@@ -11,22 +11,31 @@ partir de um componente único gerado por IA.
 - **Tailwind CSS 4** — estilização utilitária e responsiva.
 - **Vitest** — testes unitários das funções puras de cálculo.
 - **oxlint** — lint.
-- **Vercel Edge Functions + Neon (Postgres)** — só para a cópia de
-  sincronização usada pelo painel `/admin` (ver abaixo). Opcional: o app
-  funciona 100% sem isso, só localmente.
+- **Vercel Edge Functions + Neon (Postgres)** — login/cadastro dos clientes,
+  persistência do prontuário financeiro e o painel `/admin`. Sem isso
+  configurado, o app não roda (precisa de conta pra usar) — ver "Deploy na
+  Vercel" abaixo.
 
-## Persistência
+## Autenticação e persistência
 
-A fonte de verdade dos dados é sempre o **`localStorage` do navegador do
-cliente** (`src/lib/storage.ts`) — o app funciona inteiro offline, sem
-depender de rede ou de servidor.
+Cada cliente **cria uma conta** (e-mail + senha) para usar o app. O banco
+(Neon/Postgres) é a fonte de verdade dos dados: ao entrar, o prontuário é
+carregado da conta; a cada alteração, é salvo de volta (com debounce). Isso
+troca o modo 100% offline por acesso de qualquer aparelho, sem depender do
+navegador onde os dados foram digitados a primeira vez.
 
-Além disso, nesta fase de validação, cada alteração também é enviada em
-segundo plano (melhor esforço, nunca bloqueia a UI) para uma cópia na nuvem
-que só você acessa em `/admin`, com uma chave secreta — é assim que dá pra
-conferir os lançamentos do cliente sem precisar pedir print ou backup. Isso é
-avisado para o cliente no rodapé do próprio app. Ver `src/lib/cloudSync.ts` e
-`api/sync.ts`.
+- Senhas nunca são guardadas em texto puro — só o hash (`bcryptjs`).
+- A sessão é um cookie assinado (JWT via `jose`), `HttpOnly` + `Secure` +
+  `SameSite=Lax` — não pode ser lido por JavaScript nem enviado em requisições
+  de outros sites.
+- Cada requisição às rotas de estado usa o `user_id` de dentro do próprio
+  cookie assinado, nunca um id enviado pelo cliente — não dá pra um usuário
+  ler ou sobrescrever os dados de outro.
+- `/admin` continua separado: acesso por uma chave única (`ADMIN_KEY`), não
+  pelo login dos clientes — é assim que você confere os lançamentos de
+  qualquer cliente pra bater os números com ele.
+
+Ver `src/auth/`, `api/auth/*.ts`, `api/state.ts` e `api/_lib/userAuth.ts`.
 
 ## Estrutura
 
@@ -35,30 +44,36 @@ src/
   types/        modelo de dados (AppState, YearData, Item, Entrada, ...)
   constants/    meses, as 4 funções do dinheiro, presets de regra, seed inicial
   lib/          funções puras: cálculo, formatação, regra, rateio casal,
-                migração/validação de estado, csv, storage, leitura de
-                planilha, sincronização com a nuvem
-  hooks/        useDrMoneyState (estado + mutações), useToast
+                migração/validação de estado, csv, leitura de planilha
+  auth/         useAuth (login/cadastro/logout) e a tela de login
+  hooks/        useDrMoneyState (carrega/salva no banco + mutações), useToast
   components/
     ui/         átomos reaproveitados (Card, Kpi, Pill, Eyebrow)
     fields/     inputs controlados (MoneyInput, TextInput, ArmedButton)
-    layout/     Header
+    layout/     Header (com nome do usuário e logout)
     monitor/    painel de acompanhamento do mês (Channel, Sparkline)
     tabs/       as 6 seções do app (Lançamentos, Ano inteiro, Casal, Saldos,
                 Regras, Dados) — Dados inclui o assistente de importação de
-                planilha (Excel/CSV)
-  admin/        painel somente-leitura em /admin (lista de sessões + detalhe)
+                planilha (Excel/CSV) e o backup manual em JSON
+  admin/        painel somente-leitura em /admin (lista de clientes + detalhe)
 
 api/             funções serverless da Vercel (Edge Runtime)
-  sync.ts               recebe a cópia de sincronização do app (POST)
-  admin/sessions.ts     lista as sessões sincronizadas (GET, autenticado)
-  admin/session.ts      devolve os dados de uma sessão (GET, autenticado)
-  _lib/                 validação de payload, cliente Neon, autenticação —
-                        sem imports de src/ (bundler da Vercel processa
-                        api/ isolado do build do Vite)
+  auth/
+    signup.ts          cria conta (POST) — hash da senha, cookie de sessão
+    login.ts            autentica (POST) — cookie de sessão
+    logout.ts           limpa o cookie (POST)
+    me.ts                quem está logado, se alguém (GET)
+  state.ts               carrega (GET) / salva (PUT) o prontuário do usuário logado
+  admin/sessions.ts      lista os clientes cadastrados (GET, autenticado por ADMIN_KEY)
+  admin/session.ts       devolve o prontuário de um cliente (GET, autenticado por ADMIN_KEY)
+  _lib/                  hash de senha, JWT/cookie, validação de payload,
+                        cliente Neon, autenticação do admin — sem imports de
+                        src/ (bundler da Vercel processa api/ isolado do
+                        build do Vite)
 
 neon/
-  schema.sql     tabela drmoney_sessions — rode uma vez no SQL Editor do
-                 Neon (ver "Deploy na Vercel" abaixo)
+  schema.sql     tabelas drmoney_users e drmoney_states — rode uma vez no SQL
+                 Editor do Neon (ver "Deploy na Vercel" abaixo)
 ```
 
 A lógica de cálculo financeiro (`src/lib/*.ts`) é toda função pura, sem
@@ -75,11 +90,11 @@ npm run test             # testes unitários
 npx oxlint                # lint
 ```
 
-Para testar as rotas `/api` e o painel `/admin` localmente, use a CLI da
-Vercel (`npm i -g vercel && vercel dev`) — ela roda as Edge Functions de
-verdade. Com `npm run dev` puro (só Vite), o app inteiro funciona
-normalmente, só a sincronização com a nuvem falha silenciosamente (esperado —
-o localStorage continua sendo a fonte de verdade).
+`npm run dev` (só Vite) não serve as rotas `/api` — a tela de login aparece,
+mas login/cadastro não completam (sem servidor pra autenticar). Para testar o
+fluxo inteiro localmente, use a CLI da Vercel (`npm i -g vercel && vercel dev`)
+com as variáveis de ambiente configuradas (ver abaixo, num `.env.local` que
+**não** deve ir pro git — já está no `.gitignore`).
 
 ## Deploy na Vercel
 
@@ -88,31 +103,32 @@ o localStorage continua sendo a fonte de verdade).
    extra é necessária — `vercel.json` já cuida do rewrite para o app
    funcionar em `/admin` também.
 
-2. **Banco para a sincronização (opcional, mas necessário para `/admin`
-   funcionar):**
+2. **Banco de dados:**
    - Crie um projeto em [neon.tech](https://neon.tech) (grátis para esse
      volume de uso) — ou use um que você já tenha.
    - Abra o **SQL Editor** no painel do Neon, cole o conteúdo de
-     [`neon/schema.sql`](neon/schema.sql) e rode. Isso cria a tabela
-     `drmoney_sessions` (uma linha por sessão sincronizada).
+     [`neon/schema.sql`](neon/schema.sql) e rode. Isso cria as tabelas
+     `drmoney_users` (contas) e `drmoney_states` (um prontuário por conta).
    - No painel do projeto, aba **Connect**, copie a connection string
      `DATABASE_URL` (a "pooled", recomendada para a maioria dos usos).
 
 3. **Variáveis de ambiente:** no projeto na Vercel, em **Settings →
-   Environment Variables**, crie duas:
+   Environment Variables**, crie três:
    - `DATABASE_URL` — a connection string copiada acima.
-   - `ADMIN_KEY` — uma senha longa e aleatória escolhida por você
-     (`openssl rand -hex 32`, por exemplo). É o que você vai digitar pra
-     entrar em `/admin` — guarde com cuidado, ela dá acesso aos dados
-     financeiros sincronizados.
+   - `JWT_SECRET` — uma string longa e aleatória (`openssl rand -hex 32`).
+     Assina o cookie de login dos clientes.
+   - `ADMIN_KEY` — outra string longa e aleatória, separada da anterior. É o
+     que você vai digitar pra entrar em `/admin` — guarde com cuidado, ela dá
+     acesso aos dados financeiros de todos os clientes.
 
    Se você já colou a `DATABASE_URL` em algum lugar (chat, terminal, etc.)
    antes de configurá-la só como variável de ambiente, vale resetar a senha
    no painel do Neon (Settings → Reset password) depois de configurar tudo.
 
 4. Faça o deploy (ou re-deploy, se já tinha implantado antes de adicionar as
-   variáveis). Acesse `https://SEU-PROJETO.vercel.app/admin` e entre com a
-   `ADMIN_KEY`.
+   variáveis). O app pede pra criar conta/entrar assim que abre. Acesse
+   `https://SEU-PROJETO.vercel.app/admin` e entre com a `ADMIN_KEY` pra ver
+   os clientes cadastrados.
 
-Sem os passos 2 e 3, o app funciona normalmente para o cliente (tudo local),
-só o painel `/admin` não vai ter nenhuma sessão pra mostrar.
+Sem os passos 2 e 3, o app não funciona — ele precisa do banco pra login e
+para guardar os lançamentos.

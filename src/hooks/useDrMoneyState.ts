@@ -1,15 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { alocadoAno, rendaAno, saldoCaixa, saldoProtecao, zeros } from '@/lib/calculations';
-import { enviarParaNuvem } from '@/lib/cloudSync';
 import { nid } from '@/lib/id';
 import { regraDe } from '@/lib/regra';
 import { estadoInicial, migrar } from '@/lib/state';
-import { Store } from '@/lib/storage';
 import { useToast } from '@/hooks/useToast';
 import type { AppState, BucketConfig, BucketId, Entrada, Item, MonthIndex, Modo, Pessoa, RegraKey, Titular, YearData } from '@/types';
 
-const SAVE_DEBOUNCE_MS = 350;
-const CLOUD_SYNC_DEBOUNCE_MS = 1500;
+const SAVE_DEBOUNCE_MS = 600;
 
 export interface LinhaImportada {
   desc: string;
@@ -40,29 +37,67 @@ export interface DrMoneyApi {
   resetTudo: () => void;
 }
 
+/**
+ * O banco (via /api/state) é a fonte de verdade — carregado ao autenticar e
+ * salvo a cada alteração, com debounce. Sem cache local: usar o app exige
+ * estar online, em troca de acessar os mesmos dados de qualquer aparelho.
+ */
 export function useDrMoneyState() {
-  const [S, setS] = useState<AppState>(() => Store.carregar() ?? estadoInicial());
+  const [S, setS] = useState<AppState | null>(null);
+  const [carregando, setCarregando] = useState(true);
+  const [erroCarregar, setErroCarregar] = useState<string | null>(null);
   const { mensagem: aviso, notificar } = useToast();
 
-  /* grava a cada alteração, com debounce — fonte de verdade, sempre local */
   useEffect(() => {
-    const t = setTimeout(() => Store.salvar(S), SAVE_DEBOUNCE_MS);
-    return () => clearTimeout(t);
-  }, [S]);
-
-  /* envia uma cópia para revisão do consultor, com debounce maior — melhor esforço, nunca bloqueia o app */
-  useEffect(() => {
-    const t = setTimeout(() => enviarParaNuvem(S), CLOUD_SYNC_DEBOUNCE_MS);
-    return () => clearTimeout(t);
-  }, [S]);
-
-  const mutarAno = useCallback((fn: (D: YearData, S: AppState) => YearData) => {
-    setS((prev) => {
-      const D = prev.anos[prev.anoAtivo];
-      if (!D) return prev;
-      return { ...prev, anos: { ...prev.anos, [prev.anoAtivo]: fn(D, prev) } };
-    });
+    let vivo = true;
+    fetch('/api/state')
+      .then((r) => {
+        if (!r.ok) throw new Error('falha ao carregar');
+        return r.json();
+      })
+      .then((data: { state: AppState | null }) => {
+        if (!vivo) return;
+        setS(data.state ?? estadoInicial());
+      })
+      .catch(() => {
+        if (!vivo) return;
+        setErroCarregar('Não consegui carregar seus dados agora. Verifique sua conexão e recarregue a página.');
+      })
+      .finally(() => {
+        if (vivo) setCarregando(false);
+      });
+    return () => {
+      vivo = false;
+    };
   }, []);
+
+  /* grava a cada alteração, com debounce — o servidor é a fonte de verdade */
+  useEffect(() => {
+    if (!S) return;
+    const t = setTimeout(() => {
+      fetch('/api/state', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(S),
+      }).catch(() => notificar('Não consegui salvar agora — confira sua conexão.'));
+    }, SAVE_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [S, notificar]);
+
+  const atualizar = useCallback((fn: (p: AppState) => AppState) => {
+    setS((prev) => (prev ? fn(prev) : prev));
+  }, []);
+
+  const mutarAno = useCallback(
+    (fn: (D: YearData, S: AppState) => YearData) => {
+      atualizar((prev) => {
+        const D = prev.anos[prev.anoAtivo];
+        if (!D) return prev;
+        return { ...prev, anos: { ...prev.anos, [prev.anoAtivo]: fn(D, prev) } };
+      });
+    },
+    [atualizar],
+  );
 
   const api = useMemo<DrMoneyApi>(
     () => ({
@@ -124,15 +159,15 @@ export function useDrMoneyState() {
         notificar('Valores zerados. As linhas e os tetos ficaram.');
       },
 
-      setMeta: (v) => setS((p) => ({ ...p, metaProtecao: v })),
-      setRegra: (k) => setS((p) => ({ ...p, regra: k })),
-      setCustom: (ref, campos) => setS((p) => ({ ...p, custom: { ...p.custom, [ref]: { ...(p.custom[ref] || { pct: 0 }), ...campos } } })),
-      setPessoa: (quem, nome) => setS((p) => ({ ...p, pessoas: { ...p.pessoas, [quem]: { nome } as Pessoa } })),
-      setModo: (modo) => setS((p) => ({ ...p, modo })),
-      setMes: (mes) => setS((p) => ({ ...p, mes })),
+      setMeta: (v) => atualizar((p) => ({ ...p, metaProtecao: v })),
+      setRegra: (k) => atualizar((p) => ({ ...p, regra: k })),
+      setCustom: (ref, campos) => atualizar((p) => ({ ...p, custom: { ...p.custom, [ref]: { ...(p.custom[ref] || { pct: 0 }), ...campos } } })),
+      setPessoa: (quem, nome) => atualizar((p) => ({ ...p, pessoas: { ...p.pessoas, [quem]: { nome } as Pessoa } })),
+      setModo: (modo) => atualizar((p) => ({ ...p, modo })),
+      setMes: (mes) => atualizar((p) => ({ ...p, mes })),
 
       irParaAno: (ano) =>
-        setS((p) => {
+        atualizar((p) => {
           if (p.anos[ano]) return { ...p, anoAtivo: ano };
           const base = p.anos[p.anoAtivo];
           const novo: YearData = {
@@ -147,7 +182,7 @@ export function useDrMoneyState() {
 
       /** Fecha o ano ativo, transporta caixa e colchão para o ano seguinte. */
       fecharAno: () => {
-        setS((p) => {
+        atualizar((p) => {
           const ano = p.anoAtivo;
           const D = p.anos[ano];
           const prox = ano + 1;
@@ -199,8 +234,8 @@ export function useDrMoneyState() {
         notificar('Recomeçado do zero.');
       },
     }),
-    [mutarAno, notificar],
+    [atualizar, mutarAno, notificar],
   );
 
-  return { S, api, aviso };
+  return { S, api, aviso, carregando, erroCarregar };
 }

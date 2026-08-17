@@ -1,9 +1,18 @@
 import { MESES } from '@/constants/months';
 import { PRESETS } from '@/constants/presets';
+import type { Usuario } from '@/auth/useAuth';
 import type { DrMoneyApi } from '@/hooks/useDrMoneyState';
 import type { AppState, MonthIndex } from '@/types';
 
-export function Header({ S, api, anosDisponiveis }: { S: AppState; api: DrMoneyApi; anosDisponiveis: number[] }) {
+interface HeaderProps {
+  S: AppState;
+  api: DrMoneyApi;
+  anosDisponiveis: number[];
+  usuario: Usuario;
+  onSair: () => void;
+}
+
+export function Header({ S, api, anosDisponiveis, usuario, onSair }: HeaderProps) {
   return (
     <header className="bg-ink pt-4.5 text-[#EAF1F4]">
       <div className="mx-auto max-w-[1180px] px-4">
@@ -21,8 +30,17 @@ export function Header({ S, api, anosDisponiveis }: { S: AppState; api: DrMoneyA
           <div className="font-[family-name:var(--font-display)] text-[26px] leading-none tracking-tight">
             Dr. <span className="text-cresc">Money</span>
           </div>
-          <div className="ml-auto hidden font-[family-name:var(--font-data)] text-[10.5px] tracking-[0.18em] text-[#7E93A0] uppercase sm:block">
-            Prontuário financeiro
+          <div className="ml-auto flex items-center gap-3">
+            <span className="hidden font-[family-name:var(--font-data)] text-[10.5px] tracking-[0.18em] text-[#7E93A0] uppercase sm:block">
+              {usuario.nome}
+            </span>
+            <button
+              type="button"
+              onClick={onSair}
+              className="font-[family-name:var(--font-data)] text-[10.5px] tracking-[0.16em] text-[#7E93A0] uppercase underline hover:text-[#D5E2E8]"
+            >
+              Sair
+            </button>
           </div>
         </div>
 

@@ -3,7 +3,7 @@ import { sql } from '../_lib/db';
 
 export const config = { runtime: 'edge' };
 
-const SESSION_ID_RE = /^[a-zA-Z0-9-]{8,64}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface Linha {
   state: unknown;
@@ -18,15 +18,15 @@ export default async function handler(request: Request): Promise<Response> {
     return new Response('Unauthorized', { status: 401 });
   }
 
-  const sessionId = new URL(request.url).searchParams.get('id');
-  if (!sessionId || !SESSION_ID_RE.test(sessionId)) {
+  const userId = new URL(request.url).searchParams.get('id');
+  if (!userId || !UUID_RE.test(userId)) {
     return new Response('Invalid id', { status: 400 });
   }
 
   let linhas: Linha[];
   try {
     linhas = (await sql`
-      select state, updated_at from drmoney_sessions where id = ${sessionId} limit 1
+      select state, updated_at from drmoney_states where user_id = ${userId} limit 1
     `) as Linha[];
   } catch {
     return new Response('Storage error', { status: 502 });

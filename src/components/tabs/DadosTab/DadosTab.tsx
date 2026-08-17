@@ -9,7 +9,6 @@ import { gerarCsv } from '@/lib/csv';
 import { baixarArquivo } from '@/lib/download';
 import { rendaAno } from '@/lib/calculations';
 import { fmt0 } from '@/lib/format';
-import { Store } from '@/lib/storage';
 import type { DrMoneyApi } from '@/hooks/useDrMoneyState';
 import type { AppState, YearData } from '@/types';
 
@@ -24,7 +23,7 @@ export function DadosTab({ S, D, api }: { S: AppState; D: YearData; api: DrMoney
   };
 
   return (
-    <Card title="Seus dados" right={<Eyebrow>gravando em: {Store.modo}</Eyebrow>}>
+    <Card title="Seus dados" right={<Eyebrow>salvo na sua conta</Eyebrow>}>
       <div className="grid grid-cols-1 gap-3 p-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi eyebrow="Anos abertos" value={Object.keys(S.anos).length} sub={Object.keys(S.anos).sort().join(' · ')} />
         <Kpi eyebrow="Linhas de despesa" value={D.itens.length} />
